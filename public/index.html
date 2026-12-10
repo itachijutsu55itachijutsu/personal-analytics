@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Visitors</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.4 system-ui,sans-serif;background:#f5f7fe;color:#0a1138;padding:20px 14px}
+main{max-width:920px;margin:auto;display:grid;gap:12px}
+header{text-align:center}
+h1{font-size:26px;display:inline;vertical-align:middle}
+#live{display:inline-block;vertical-align:middle;margin-left:8px;padding:4px 12px;border-radius:99px;background:#e1f6ec;color:#087a48;font-weight:600}
+#live.off{background:#fdeedc;color:#8a4b00}
+p,small,time{color:#45527a}
+select,input{font:600 16px system-ui;border:0;border-radius:12px;padding:12px 18px;min-height:46px;background:#1769ff;color:#fff;margin:12px 4px 0}
+option{background:#fff;color:#0a1138}
+input{background:#fff;color:#0a1138;border:1px solid #cfd8f3}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.card{background:#fff;border:1px solid #e3e8fa;border-radius:16px;padding:16px;min-width:0}
+.kpis .card{text-align:center;padding:16px 4px}
+.kpis b{display:block;font-size:clamp(20px,6vw,30px)}
+h2{font-size:18px;margin-bottom:14px}
+#chart{display:flex;gap:6px;height:180px;margin-left:32px;border-bottom:1px solid #9aa6cc;position:relative;background:repeating-linear-gradient(to top,transparent 0 44px,#e3e8fa 44px 45px)}
+.col{flex:1;min-width:0;height:100%;border:0;background:none;padding:0;display:flex;align-items:flex-end;cursor:pointer}
+.col i{width:100%;background:#6aa8ff;border-radius:5px 5px 0 0}
+.col:last-of-type i{background:#0057e7}
+.y{position:absolute;right:calc(100% + 6px);font-size:12px;transform:translateY(-50%)}
+#axis{display:flex;gap:6px;margin:4px 0 0 32px;font-size:12px}
+#axis span{flex:1;text-align:center;white-space:nowrap;min-width:0}
+#tip{min-height:21px;margin-top:6px;text-align:center}
+li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #e9edfb}
+li:first-child{border:0}
+ul{list-style:none;padding:0}
+li span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+li small{display:block}
+@media(min-width:760px){main{grid-template-columns:1fr 1fr}header,.kpis,.wide{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Live Visitors</h1><span id="live">● Connecting</span>
+  <p>Real-time activity on your landing page</p>
+  <select id="range" aria-label="Time range">
+    <option value="5">Last 5 minutes</option><option value="15">Last 15 minutes</option>
+    <option value="30" selected>Last 30 minutes</option><option value="60">Last 1 hour</option>
+    <option value="240">Last 4 hours</option><option value="today">Today</option>
+    <option value="yesterday">Yesterday</option><option value="custom">Pick a date</option>
+  </select>
+  <input type="date" id="date" aria-label="Date" hidden>
+</header>
+<section class="kpis">
+  <div class="card"><b id="visitors">–</b>Visitors</div>
+  <div class="card"><b id="nCountries">–</b>Countries</div>
+  <div class="card"><b id="rate">–</b>Views / min</div>
+</section>
+<section class="card wide"><h2>Visitors over time</h2><div id="chart"></div><div id="axis"></div><p id="tip" aria-live="polite">Tap a bar for details</p></section>
+<section class="card"><h2>Countries</h2><ul id="countries"></ul></section>
+<section class="card"><h2>Recent visitors</h2><ul id="recent"></ul></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const names = new Intl.DisplayNames(['en'], { type: 'region' });
+const country = c => c === 'XX' ? 'Unknown' : names.of(c);
+const flag = c => c === 'XX' ? '🌐' : String.fromCodePoint(...[...c].map(x => 127397 + x.charCodeAt()));
+const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+let last = 0, seq = 0;
+let key = localStorage.getItem('key') || prompt('Dashboard password') || '';
+const api = q => fetch('api/stats?' + q, { headers: { 'x-key': encodeURIComponent(key) } });
+const showOnline = n => { $('live').className = ''; $('live').textContent = `● ${n} online`; };
+const offline = () => { $('live').className = 'off'; $('live').textContent = '● Reconnecting'; };
+
+$('date').min = iso(ago(7)); $('date').max = $('date').value = iso(ago(0));
+
+function range() {
+  const v = $('range').value, now = Date.now();
+  if (+v) return { from: now - v * 6e4, to: now, n: v < 30 ? 5 : v < 240 ? 6 : 8, rel: true };
+  const d = v === 'custom' ? new Date($('date').value + 'T00:00') : ago(v === 'yesterday' ? 1 : 0);
+  d.setHours(0, 0, 0, 0);
+  const end = new Date(d); end.setDate(end.getDate() + 1);
+  return { from: +d, to: Math.min(now, end - 1), n: 12 };
+}
+
+async function load() {
+  const r = range(), mine = ++seq;
+  last = Date.now();
+  try {
+    const res = await api(`from=${r.from}&to=${r.to}&n=${r.n}`);
+    if (res.status === 401) { localStorage.removeItem('key'); $('tip').textContent = 'Wrong password. Reload to try again.'; return; }
+    if (!res.ok) throw 0;
+    const s = await res.json();
+    localStorage.setItem('key', key);
+    if (mine === seq) { showOnline(s.online); render(s, r); }
+  } catch { $('tip').textContent = 'Could not load data. Retrying shortly.'; }
+}
+
+function render(s, r) {
+  $('visitors').textContent = s.visitors;
+  $('nCountries').textContent = s.countries.filter(c => c[0] !== 'XX').length;
+  $('rate').textContent = (s.views / Math.max(1, (r.to - r.from) / 6e4)).toFixed(1);
+  const max = Math.ceil(Math.max(4, ...s.buckets) / 4) * 4, step = (r.to - r.from) / r.n;
+  $('chart').innerHTML = [0, 1, 2, 3, 4].map(i => `<span class="y" style="top:${100 - i * 25}%">${max * i / 4}</span>`).join('') +
+    s.buckets.map((v, i) => {
+      const label = `${v} visitor${v === 1 ? '' : 's'}, ${clock(r.from + i * step)} to ${clock(r.from + (i + 1) * step)}`;
+      return `<button class="col" aria-label="${label}"><i style="height:${v / max * 100}%"></i></button>`;
+    }).join('');
+  $('axis').innerHTML = s.buckets.map((_, i) => {
+    const m = Math.round((r.n - i) * step / 6e4);
+    const text = r.rel ? (i === r.n - 1 ? 'Now' : m >= 60 ? +(m / 60).toFixed(1) + 'h' : m + 'm') : (i % 3 ? '' : clock(r.from + i * step));
+    return `<span>${text}</span>`;
+  }).join('');
+  $('countries').innerHTML = s.countries.slice(0, 8).map(([c, n]) =>
+    `<li><span>${flag(c)}</span><span>${country(c)}</span><b>${n}</b></li>`).join('') || '<li>No visitors in this period.</li>';
+  $('recent').innerHTML = s.recent.map(v => {
+    const m = Math.floor((s.now - v.t) / 6e4);
+    const when = !r.rel ? clock(v.t) : m < 1 ? 'Just now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ago';
+    return `<li><span>${flag(v.c)}</span><span>${country(v.c)}<small>${esc(v.p)}</small></span><time>${when}</time></li>`;
+  }).join('') || '<li>No visitors in this period.</li>';
+}
+
+$('chart').onclick = e => { const b = e.target.closest('.col'); if (b) $('tip').textContent = b.ariaLabel; };
+$('range').onchange = $('date').onchange = () => {
+  $('date').hidden = $('range').value !== 'custom';
+  $('tip').textContent = 'Tap a bar for details';
+  load();
+};
+
+setInterval(async () => {
+  if (document.hidden) return;
+  const v = $('range').value, wait = +v && +v <= 240 ? 30000 : 120000;
+  if (Date.now() - last >= wait) return load();
+  try { const res = await api('lite=1'); if (!res.ok) throw 0; showOnline((await res.json()).online); } catch { offline(); }
+}, 10000);
+load();
+</script>
+</body>
+</html>
