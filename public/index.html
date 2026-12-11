@@ -21,12 +21,12 @@ input{background:#fff;color:#0a1138;border:1px solid #cfd8f3}
 .kpis .card{text-align:center;padding:16px 4px}
 .kpis b{display:block;font-size:clamp(20px,6vw,30px)}
 h2{font-size:18px;margin-bottom:14px}
-#chart{display:flex;gap:6px;height:180px;margin-left:32px;border-bottom:1px solid #9aa6cc;position:relative;background:repeating-linear-gradient(to top,transparent 0 44px,#e3e8fa 44px 45px)}
+#chart{display:flex;height:180px;margin-left:32px;border-bottom:1px solid #9aa6cc;position:relative;background:repeating-linear-gradient(to top,transparent 0 44px,#e3e8fa 44px 45px)}
 .col{flex:1;min-width:0;height:100%;border:0;background:none;padding:0;display:flex;align-items:flex-end;cursor:pointer}
 .col i{width:100%;background:#6aa8ff;border-radius:5px 5px 0 0}
 .col:last-of-type i{background:#0057e7}
 .y{position:absolute;right:calc(100% + 6px);font-size:12px;transform:translateY(-50%)}
-#axis{display:flex;gap:6px;margin:4px 0 0 32px;font-size:12px}
+#axis{display:flex;margin:4px 0 0 32px;font-size:12px}
 #axis span{flex:1;text-align:center;white-space:nowrap;min-width:0}
 #tip{min-height:21px;margin-top:6px;text-align:center}
 li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #e9edfb}
@@ -35,6 +35,11 @@ ul{list-style:none;padding:0}
 li span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 li small{display:block}
 @media(min-width:760px){main{grid-template-columns:1fr 1fr}header,.kpis,.wide{grid-column:1/-1}}
+#types{display:flex;gap:6px;margin-bottom:16px}
+#types button{flex:1;min-height:40px;border:1px solid #cfd8f3;border-radius:10px;background:#fff;color:#0a1138;font:600 14px system-ui;cursor:pointer}
+#types button[aria-pressed=true]{background:#1769ff;border-color:#1769ff;color:#fff}
+#chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.col{position:relative}
 </style>
 </head>
 <body>
@@ -55,10 +60,11 @@ li small{display:block}
   <div class="card"><b id="nCountries">–</b>Countries</div>
   <div class="card"><b id="rate">–</b>Views / min</div>
 </section>
-<section class="card wide"><h2>Visitors over time</h2><div id="chart"></div><div id="axis"></div><p id="tip" aria-live="polite">Tap a bar for details</p></section>
+<section class="card wide"><h2>Visitors over time</h2><div id="types" role="group" aria-label="Graph style"></div><div id="chart"></div><div id="axis"></div><p id="tip" aria-live="polite">Tap a bar for details</p></section>
 <section class="card"><h2>Countries</h2><ul id="countries"></ul></section>
 <section class="card"><h2>Recent visitors</h2><ul id="recent"></ul></section>
 </main>
+<script src="charts.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
@@ -70,6 +76,8 @@ const country = c => c === 'XX' ? 'Unknown' : names.of(c);
 const flag = c => c === 'XX' ? '🌐' : String.fromCodePoint(...[...c].map(x => 127397 + x.charCodeAt()));
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 let last = 0, seq = 0;
+let type = localStorage.getItem('chart');
+if (!CHARTS[type]) type = 'Bars';
 let key = localStorage.getItem('key') || prompt('Dashboard password') || '';
 const api = q => fetch('api/stats?' + q, { headers: { 'x-key': encodeURIComponent(key) } });
 const showOnline = n => { $('live').className = ''; $('live').textContent = `● ${n} online`; };
@@ -88,6 +96,7 @@ function range() {
 
 async function load() {
   const r = range(), mine = ++seq;
+  if (type === 'Spikes') r.n = r.rel ? Math.min(24, Math.round((r.to - r.from) / 6e4)) : 24;
   last = Date.now();
   try {
     const res = await api(`from=${r.from}&to=${r.to}&n=${r.n}`);
@@ -105,13 +114,16 @@ function render(s, r) {
   $('rate').textContent = (s.views / Math.max(1, (r.to - r.from) / 6e4)).toFixed(1);
   const max = Math.ceil(Math.max(4, ...s.buckets) / 4) * 4, step = (r.to - r.from) / r.n;
   $('chart').innerHTML = [0, 1, 2, 3, 4].map(i => `<span class="y" style="top:${100 - i * 25}%">${max * i / 4}</span>`).join('') +
+    `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${CHARTS[type](s.buckets, max)}</svg>` +
     s.buckets.map((v, i) => {
       const label = `${v} visitor${v === 1 ? '' : 's'}, ${clock(r.from + i * step)} to ${clock(r.from + (i + 1) * step)}`;
-      return `<button class="col" aria-label="${label}"><i style="height:${v / max * 100}%"></i></button>`;
+      return `<button class="col" aria-label="${label}"></button>`;
     }).join('');
+  const every = Math.ceil(r.n / 6);
   $('axis').innerHTML = s.buckets.map((_, i) => {
     const m = Math.round((r.n - i) * step / 6e4);
-    const text = r.rel ? (i === r.n - 1 ? 'Now' : m >= 60 ? +(m / 60).toFixed(1) + 'h' : m + 'm') : (i % 3 ? '' : clock(r.from + i * step));
+    let text = r.rel ? (i === r.n - 1 ? 'Now' : m >= 60 ? +(m / 60).toFixed(1) + 'h' : m + 'm') : clock(r.from + i * step);
+    if ((r.n - 1 - i) % every) text = '';
     return `<span>${text}</span>`;
   }).join('');
   $('countries').innerHTML = s.countries.slice(0, 8).map(([c, n]) =>
@@ -123,6 +135,15 @@ function render(s, r) {
   }).join('') || '<li>No visitors in this period.</li>';
 }
 
+function buttons() {
+  $('types').innerHTML = Object.keys(CHARTS).map(k => `<button aria-pressed="${k === type}">${k}</button>`).join('');
+}
+$('types').onclick = e => {
+  if (!e.target.matches('button')) return;
+  type = e.target.textContent; localStorage.setItem('chart', type);
+  buttons(); load();
+};
+buttons();
 $('chart').onclick = e => { const b = e.target.closest('.col'); if (b) $('tip').textContent = b.ariaLabel; };
 $('range').onchange = $('date').onchange = () => {
   $('date').hidden = $('range').value !== 'custom';
