@@ -4,8 +4,18 @@ const redis = require('../lib/redis');
 module.exports = async (req, res) => {
   try {
     const h = req.headers, ua = h['user-agent'] || '';
-    const sites = (process.env.SITE || '').split(',').map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
-    const allowed = !sites.length || sites.includes(h.origin) || h.origin === `https://${h.host}`;
+    const sites = (process.env.SITE || '')
+  .split(',')
+  .map(s => {
+    try {
+      return new URL(s.trim()).origin.toLowerCase();
+    } catch {
+      return '';
+    }
+  })
+  .filter(Boolean);
+
+const allowed = !sites.length || sites.includes((h.origin || '').toLowerCase());
     if (req.method !== 'POST' || !allowed || !ua || /bot|crawl|spider|headless|preview/i.test(ua)) return res.status(204).end();
     const { e, tab, p } = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
     if (!['view', 'ping', 'leave'].includes(e) || typeof tab !== 'string' || typeof p !== 'string') return res.status(204).end();
