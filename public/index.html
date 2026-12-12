@@ -35,9 +35,9 @@ ul{list-style:none;padding:0}
 li span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 li small{display:block}
 @media(min-width:760px){main{grid-template-columns:1fr 1fr}header,.kpis,.wide{grid-column:1/-1}}
-#types{display:flex;gap:6px;margin-bottom:16px}
-#types button{flex:1;min-height:40px;border:1px solid #cfd8f3;border-radius:10px;background:#fff;color:#0a1138;font:600 14px system-ui;cursor:pointer}
-#types button[aria-pressed=true]{background:#1769ff;border-color:#1769ff;color:#fff}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+.head h2{margin:0}
+#types{min-height:34px;padding:4px 12px;margin:0;font-size:14px;border-radius:10px}
 #chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .col{position:relative}
 </style>
@@ -60,7 +60,7 @@ li small{display:block}
   <div class="card"><b id="nCountries">–</b>Countries</div>
   <div class="card"><b id="rate">–</b>Views / min</div>
 </section>
-<section class="card wide"><h2>Visitors over time</h2><div id="types" role="group" aria-label="Graph style"></div><div id="chart"></div><div id="axis"></div><p id="tip" aria-live="polite">Tap a bar for details</p></section>
+<section class="card wide"><div class="head"><h2>Visitors over time</h2><select id="types" aria-label="Graph style"></select></div><div id="chart"></div><div id="axis"></div><p id="tip" aria-live="polite">Tap a bar for details</p></section>
 <section class="card"><h2>Countries</h2><ul id="countries"></ul></section>
 <section class="card"><h2>Recent visitors</h2><ul id="recent"></ul></section>
 </main>
@@ -136,11 +136,10 @@ function render(s, r) {
 }
 
 function buttons() {
-  $('types').innerHTML = Object.keys(CHARTS).map(k => `<button aria-pressed="${k === type}">${k}</button>`).join('');
+  $('types').innerHTML = Object.keys(CHARTS).map(k => `<option${k === type ? ' selected' : ''}>${k}</option>`).join('');
 }
-$('types').onclick = e => {
-  if (!e.target.matches('button')) return;
-  type = e.target.textContent; localStorage.setItem('chart', type);
+$('types').onchange = e => {
+  type = e.target.value; localStorage.setItem('chart', type);
   buttons(); load();
 };
 buttons();
