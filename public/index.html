@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Live Visitors</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f5f7fe">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0}
 body{font:15px/1.4 system-ui,sans-serif;background:#f5f7fe;color:#0a1138;padding:20px 14px}
@@ -157,6 +160,7 @@ setInterval(async () => {
   try { const res = await api('lite=1'); if (!res.ok) throw 0; showOnline((await res.json()).online); } catch { offline(); }
 }, 10000);
 load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
